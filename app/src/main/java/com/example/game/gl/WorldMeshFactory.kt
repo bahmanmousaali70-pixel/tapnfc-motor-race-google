@@ -307,20 +307,20 @@ object WorldMeshFactory {
         val tunnelSamples = samples.filter { it.zone == RoadZone.TUNNEL }
         val tunnelWall = floatArrayOf(0.24f, 0.25f, 0.29f)
         val tunnelRib = floatArrayOf(0.36f, 0.34f, 0.38f)
-        for (i in tunnelSamples.indices step 2) {
+        for (i in tunnelSamples.indices) {
             val s = tunnelSamples[i]
             val hw = s.width * 0.5f + 0.9f
             val h = 7.4f
             val yaw = MathUtil.headingFromXZ(s.forward.x, s.forward.z)
             // Left & right concrete walls
             for (side in listOf(-1f, 1f)) {
-                val wp = s.position + s.right * (side * (hw + 0.8f))
-                m.addBox(wp.x, wp.y + h * 0.45f, wp.z, 1.8f, h, 17.5f, tunnelWall[0], tunnelWall[1], tunnelWall[2], rotY = yaw)
+                val wp = s.position + s.right * (side * (hw + 1.7f))
+                m.addBox(wp.x, wp.y + h * 0.45f, wp.z, 1.8f, h, 9.0f, tunnelWall[0], tunnelWall[1], tunnelWall[2], rotY = yaw)
             }
             // Thick overhead arch roof slab
-            val isPortal = i == 0 || i >= tunnelSamples.size - 2
+            val isPortal = i == 0 || i >= tunnelSamples.size - 1
             val roofCol = if (isPortal) tunnelRib else tunnelWall
-            m.addBox(s.position.x, s.position.y + h + 0.8f, s.position.z, hw * 2.35f, if (isPortal) 3.0f else 1.8f, 17.5f, roofCol[0], roofCol[1], roofCol[2], rotY = yaw)
+            m.addBox(s.position.x, s.position.y + h + 0.8f, s.position.z, (hw + 1.7f) * 2.2f, if (isPortal) 3.0f else 1.8f, 9.0f, roofCol[0], roofCol[1], roofCol[2], rotY = yaw)
             // Warm glowing sodium light strip mounted on ceiling!
             m.addBox(s.position.x, s.position.y + h - 0.15f, s.position.z, 2.2f, 0.25f, 5.5f, 1.0f, 0.78f, 0.35f, 2.0f, rotY = yaw)
         }
@@ -328,7 +328,7 @@ object WorldMeshFactory {
         // 4. Start / Finish Gantry Arch + Circuit Grandstands with Spectators!
         val startS = net.getStartSample()
         val startYaw = MathUtil.headingFromXZ(startS.forward.x, startS.forward.z)
-        val gantrySpan = startS.width * 0.5f + 1.8f
+        val gantrySpan = startS.width * 0.5f + 2.8f
         val gantryH = 9.2f
         val gantryMetal = floatArrayOf(0.18f, 0.20f, 0.26f)
         for (side in listOf(-1f, 1f)) {
@@ -375,7 +375,7 @@ object WorldMeshFactory {
             val yaw = MathUtil.headingFromXZ(s.forward.x, s.forward.z)
             val sides = if (s.zone == RoadZone.CITY || s.zone == RoadZone.BRIDGE) listOf(-1f, 1f) else listOf(1f)
             for (side in sides) {
-                val base = s.position + s.right * (side * (s.width * 0.5f + 1.5f))
+                val base = s.position + s.right * (side * (s.width * 0.5f + 2.8f))
                 m.addCylinderY(base.x, base.y + 4.4f, base.z, 0.16f, 0.11f, 8.8f, 5, 0.24f, 0.26f, 0.30f)
                 val armEnd = base - s.right * (side * 1.9f) + Vec3(0f, 8.6f, 0f)
                 m.addTubeBetween(base + Vec3(0f, 8.4f, 0f), armEnd, 0.10f, 0.08f, 4, 0.26f, 0.28f, 0.32f)
@@ -390,7 +390,7 @@ object WorldMeshFactory {
             if (s.zone == RoadZone.TUNNEL || abs(s.curvature) < 0.0055f) continue
             // Sign sits on the OUTSIDE edge of the curve
             val outsideSide = if (s.curvature > 0f) -1f else 1f
-            val base = s.position + s.right * (outsideSide * (s.width * 0.5f + 2.2f))
+            val base = s.position + s.right * (outsideSide * (s.width * 0.5f + 3.4f))
             val yaw = MathUtil.headingFromXZ(s.forward.x, s.forward.z)
             m.addCylinderY(base.x, base.y + 1.4f, base.z, 0.10f, 0.10f, 2.8f, 4, 0.50f, 0.52f, 0.56f)
             // High-visibility black & glowing amber chevron board
@@ -523,14 +523,14 @@ object WorldMeshFactory {
     private fun buildCheckpointArch(): GpuMesh {
         val m = MeshBuilder(160)
         // Glowing light gate pillars + overhead beam rendered transparently at active checkpoint!
-        m.addBox(-8.5f, 4.5f, 0f, 0.8f, 9.0f, 0.8f, 1f, 1f, 1f, 0.85f)
-        m.addBox(8.5f, 4.5f, 0f, 0.8f, 9.0f, 0.8f, 1f, 1f, 1f, 0.85f)
-        m.addBox(0f, 8.6f, 0f, 18.2f, 1.2f, 0.8f, 1f, 1f, 1f, 0.90f)
+        m.addBox(-10.4f, 4.5f, 0f, 0.8f, 9.0f, 0.8f, 1f, 1f, 1f, 0.85f)
+        m.addBox(10.4f, 4.5f, 0f, 0.8f, 9.0f, 0.8f, 1f, 1f, 1f, 0.85f)
+        m.addBox(0f, 8.6f, 0f, 21.6f, 1.2f, 0.8f, 1f, 1f, 1f, 0.90f)
         // Subtle vertical light curtain
-        val v0 = m.vertex(-8.1f, 0.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.26f, 0f, 0f)
-        val v1 = m.vertex(8.1f, 0.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.26f, 1f, 0f)
-        val v2 = m.vertex(8.1f, 8.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.08f, 1f, 1f)
-        val v3 = m.vertex(-8.1f, 8.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.08f, 0f, 1f)
+        val v0 = m.vertex(-10.0f, 0.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.26f, 0f, 0f)
+        val v1 = m.vertex(10.0f, 0.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.26f, 1f, 0f)
+        val v2 = m.vertex(10.0f, 8.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.08f, 1f, 1f)
+        val v3 = m.vertex(-10.0f, 8.2f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.08f, 0f, 1f)
         m.quad(v0, v1, v2, v3)
         return m.build()
     }

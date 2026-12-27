@@ -913,8 +913,8 @@ class GameRenderer(
         Matrix.translateM(
             modelMatrix, 0,
             -bike.riderLateralShift * 0.16f,
-            0.76f + bike.suspensionOffset * 0.45f,
-            -0.24f + bike.riderForeAft * 0.09f,
+            0.74f + bike.suspensionOffset * 0.45f,
+            -0.22f + bike.riderForeAft * 0.09f,
         )
         Matrix.rotateM(modelMatrix, 0, bike.riderLateralShift * 11f, 0f, 0f, 1f)
         Matrix.rotateM(
@@ -922,7 +922,7 @@ class GameRenderer(
             bike.riderTuck * 7f + bike.riderForeAft * 6f,
             1f, 0f, 0f,
         )
-        Matrix.scaleM(modelMatrix, 0, 0.93f, 0.93f, 0.93f)
+        Matrix.scaleM(modelMatrix, 0, 0.95f, 0.95f, 0.95f)
         return modelMatrix
     }
 

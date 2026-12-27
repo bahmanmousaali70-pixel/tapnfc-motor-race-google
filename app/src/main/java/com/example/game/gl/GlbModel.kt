@@ -237,21 +237,28 @@ class GlbModel private constructor(
                 val x = p[i]
                 val y0 = p[i + 1] + 0.96f
                 val z0 = p[i + 2]
-                val (thighY, thighZ) = rotX(y0, z0, hip, 0f, -78f)
-                val kneeY = hip + (knee - hip) * cos(78f * (Math.PI / 180.0).toFloat())
-                val kneeZ = -(knee - hip) * sin(78f * (Math.PI / 180.0).toFloat())
-                var (shinY, shinZ) = rotX(y0, z0, knee, 0f, 18f)
+                val (thighY, thighZ) = rotX(y0, z0, hip, 0f, -72f)
+                val kneeY = hip + (knee - hip) * cos(72f * (Math.PI / 180.0).toFloat())
+                val kneeZ = -(knee - hip) * sin(72f * (Math.PI / 180.0).toFloat())
+                var (shinY, shinZ) = rotX(y0, z0, knee, 0f, 48f)
                 shinY += kneeY - knee; shinZ += kneeZ
                 val wShin = 1f - smooth(0.46f, 0.64f, y0)
                 val legY = thighY * (1f - wShin) + shinY * wShin
                 val legZ = thighZ * (1f - wShin) + shinZ * wShin
-                var (upperY, upperZ) = rotX(y0, z0, hip, 0f, 42f)
+                var (upperY, upperZ) = rotX(y0, z0, hip, 0f, 46f)
                 val armW = smooth(0.22f, 0.34f, kotlin.math.abs(x)) *
                     (1f - smooth(1.42f, 1.56f, y0)) * smooth(0.55f, 0.75f, y0)
                 if (armW > 0f) {
-                    val (armY, armZ) = rotX(upperY, upperZ, 1.35f, 0.33f, -58f)
+                    val (armY, armZ) = rotX(upperY, upperZ, 1.35f, 0.33f, -34f)
                     upperY = upperY * (1f - armW) + armY * armW
                     upperZ = upperZ * (1f - armW) + armZ * armW
+                }
+                // Lift the helmet slightly so the rider looks ahead, not down at the tank
+                val headW = smooth(1.50f, 1.62f, y0)
+                if (headW > 0f) {
+                    val (headY, headZ) = rotX(upperY, upperZ, 1.52f, 0.30f, -9f)
+                    upperY = upperY * (1f - headW) + headY * headW
+                    upperZ = upperZ * (1f - headW) + headZ * headW
                 }
                 val wUpper = smooth(0.88f, 1.08f, y0)
                 p[i + 1] = (legY * (1f - wUpper) + upperY * wUpper) - 0.96f

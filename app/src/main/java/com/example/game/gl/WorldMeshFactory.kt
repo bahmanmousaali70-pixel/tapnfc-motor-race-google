@@ -353,11 +353,11 @@ object WorldMeshFactory {
                 for (c in -3..3) {
                     val cp = tp + gs.forward * (c * 2.6f + rng.nextFloat() * 0.6f)
                     val shirt = when (rng.nextInt(5)) {
-                        0 -> floatArrayOf(1.0f, 0.40f, 0.18f)
-                        1 -> floatArrayOf(0.20f, 0.64f, 0.96f)
-                        2 -> floatArrayOf(0.95f, 0.92f, 0.86f)
-                        3 -> floatArrayOf(0.95f, 0.24f, 0.28f)
-                        else -> floatArrayOf(0.24f, 0.82f, 0.46f)
+                        0 -> floatArrayOf(0.72f, 0.36f, 0.24f)
+                        1 -> floatArrayOf(0.30f, 0.44f, 0.62f)
+                        2 -> floatArrayOf(0.80f, 0.78f, 0.72f)
+                        3 -> floatArrayOf(0.66f, 0.26f, 0.28f)
+                        else -> floatArrayOf(0.32f, 0.54f, 0.38f)
                     }
                     m.addBox(cp.x, cp.y + 2.4f + tier * 1.3f, cp.z, 0.65f, 1.0f, 0.55f, shirt[0], shirt[1], shirt[2], rotY = yaw)
                     m.addSphere(cp.x, cp.y + 3.15f + tier * 1.3f, cp.z, 0.24f, 0.26f, 0.24f, 4, 5, 0.88f, 0.72f, 0.58f)
@@ -476,11 +476,22 @@ object WorldMeshFactory {
         m.addBox(x, groundY + bh * 0.5f, z, bw, bh, bd, col[0], col[1], col[2], rotY = yaw)
         // Subtle glowing warm horizontal window bands across building stories!
         val winColor = if (rng.nextBoolean()) floatArrayOf(1.0f, 0.78f, 0.42f) else floatArrayOf(0.95f, 0.68f, 0.46f)
-        val floors = (bh / 6.5f).toInt().coerceIn(2, 8)
+        // Individual lit windows in a grid (not glowing stripes around the tower)
+        val floors = (bh / 4.2f).toInt().coerceIn(3, 12)
+        val cols = (bw / 3.4f).toInt().coerceIn(3, 7)
+        val cosY = cos(yaw); val sinY = sin(yaw)
         for (f in 1..floors) {
-            if (rng.nextFloat() < 0.22f) continue
             val wy = groundY + f * (bh / (floors + 1))
-            m.addBox(x, wy, z, bw + 0.35f, 1.05f, bd + 0.35f, winColor[0], winColor[1], winColor[2], 2.0f, rotY = yaw)
+            for (c in 0 until cols) {
+                if (rng.nextFloat() < 0.45f) continue
+                val lx = -bw * 0.5f + (c + 0.5f) * (bw / cols)
+                for (face in listOf(-1f, 1f)) {
+                    val lz = face * (bd * 0.5f + 0.06f)
+                    val wx = x + lx * cosY + lz * sinY
+                    val wz = z - lx * sinY + lz * cosY
+                    m.addBox(wx, wy, wz, 1.5f, 2.0f, 0.12f, winColor[0], winColor[1], winColor[2], 2.0f, rotY = yaw)
+                }
+            }
         }
         // Sunset rooftop accent lip
         m.addBox(x, groundY + bh + 0.6f, z, bw * 0.88f, 1.2f, bd * 0.88f, 0.16f, 0.16f, 0.22f, rotY = yaw)

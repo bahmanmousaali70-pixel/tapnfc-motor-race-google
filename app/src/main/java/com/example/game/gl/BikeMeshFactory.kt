@@ -143,7 +143,7 @@ object BikeMeshFactory {
         m.addBox(0f, 0.88f, 0.44f, 0.18f, 0.09f, 0.03f, 0.10f, 0.78f, 0.96f, 1.8f, rotX = -0.35f)
 
         // Sculpted muscular fuel tank (livery tinted!)
-        m.addSphere(0f, 0.81f, 0.10f, 0.20f, 0.16f, 0.32f, 8, 12, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addSphere(0f, 0.81f, 0.10f, 0.20f, 0.16f, 0.32f, 16, 24, 1f, 1f, 1f, 1f, uTag = 1f)
         // Dark knee grip pads on fuel tank
         m.addBox(-0.18f, 0.77f, 0.00f, 0.035f, 0.12f, 0.24f, carbon[0], carbon[1], carbon[2])
         m.addBox(0.18f, 0.77f, 0.00f, 0.035f, 0.12f, 0.24f, carbon[0], carbon[1], carbon[2])
@@ -189,6 +189,34 @@ object BikeMeshFactory {
 
         // Rear short license plate bracket
         m.addBox(0f, 0.72f, -0.92f, 0.14f, 0.025f, 0.22f, carbon[0], carbon[1], carbon[2], rotX = 0.65f)
+
+        // STEP 6 detail pass: layered sculpted fairing panels, radiator, chain drive,
+        // rear sprocket, brake discs, engine covers and tail undertray.
+        for (s in listOf(-1f, 1f)) {
+            // Upper + lower fairing blades with a dark intake slit between them
+            m.addBox(s * 0.235f, 0.68f, 0.30f, 0.055f, 0.20f, 0.52f, 1f, 1f, 1f, 1f, uTag = 1f, rotX = 0.30f, rotY = s * 0.10f)
+            m.addBox(s * 0.245f, 0.52f, 0.02f, 0.05f, 0.16f, 0.46f, carbon[0], carbon[1], carbon[2], rotX = 0.08f)
+            m.addBox(s * 0.25f, 0.60f, 0.18f, 0.03f, 0.045f, 0.34f, 0.05f, 0.05f, 0.07f, rotX = 0.18f)
+            // Engine side cover + frame pivot plate
+            m.addSphere(s * 0.19f, 0.40f, -0.02f, 0.045f, 0.13f, 0.16f, 10, 14, alloy[0], alloy[1], alloy[2])
+            // Rear-set footpeg bracket
+            m.addBox(s * 0.20f, 0.38f, -0.26f, 0.03f, 0.12f, 0.16f, darkMetal[0], darkMetal[1], darkMetal[2])
+        }
+        // Radiator core behind the front wheel
+        m.addBox(0f, 0.52f, 0.42f, 0.30f, 0.34f, 0.05f, 0.16f, 0.17f, 0.20f, rotX = 0.18f)
+        for (i in -2..2) {
+            m.addBox(i * 0.055f, 0.52f, 0.45f, 0.018f, 0.32f, 0.02f, 0.30f, 0.31f, 0.35f, rotX = 0.18f)
+        }
+        // Chain run + rear sprocket (left side)
+        m.addTubeBetween(Vec3(-0.13f, 0.38f, -0.10f), Vec3(-0.13f, WHEEL_Y + 0.09f, REAR_WHEEL_Z), 0.016f, 0.016f, 6, 0.20f, 0.20f, 0.22f)
+        m.addTubeBetween(Vec3(-0.13f, 0.30f, -0.10f), Vec3(-0.13f, WHEEL_Y - 0.09f, REAR_WHEEL_Z), 0.016f, 0.016f, 6, 0.20f, 0.20f, 0.22f)
+        m.addWheelTorusX(-0.13f, WHEEL_Y, REAR_WHEEL_Z, majorR = 0.095f, minorR = 0.018f, majorSegs = 24, minorSegs = 6, gold[0], gold[1], gold[2])
+        // Tail undertray + hugger over rear tire
+        m.addBox(0f, 0.74f, -0.62f, 0.20f, 0.04f, 0.44f, carbon[0], carbon[1], carbon[2], rotX = -0.30f)
+        m.addBox(0f, 0.60f, -0.72f, 0.20f, 0.035f, 0.34f, carbon[0], carbon[1], carbon[2], rotX = 0.35f)
+        // Fuel cap + tank pad
+        m.addCylinderY(0f, 0.965f, 0.16f, 0.045f, 0.045f, 0.018f, 14, alloy[0], alloy[1], alloy[2])
+        m.addBox(0f, 0.93f, -0.02f, 0.09f, 0.02f, 0.20f, carbon[0], carbon[1], carbon[2], rotX = -0.12f)
 
         return m.build()
     }
@@ -264,9 +292,9 @@ object BikeMeshFactory {
         val rotor = floatArrayOf(0.72f, 0.74f, 0.78f)
 
         // Chunky curved sportbike tire torus
-        m.addWheelTorusX(0f, 0f, 0f, majorR = 0.235f, minorR = 0.078f, majorSegs = 22, minorSegs = 10, rubber[0], rubber[1], rubber[2])
+        m.addWheelTorusX(0f, 0f, 0f, majorR = 0.235f, minorR = 0.078f, majorSegs = 40, minorSegs = 16, rubber[0], rubber[1], rubber[2])
         // Colored rim lip ring (livery tinted!)
-        m.addWheelTorusX(0f, 0f, 0f, majorR = 0.175f, minorR = 0.015f, majorSegs = 18, minorSegs = 6, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addWheelTorusX(0f, 0f, 0f, majorR = 0.175f, minorR = 0.015f, majorSegs = 36, minorSegs = 8, 1f, 1f, 1f, 1f, uTag = 1f)
         // Central hub
         m.addTubeBetween(Vec3(-0.085f, 0f, 0f), Vec3(0.085f, 0f, 0f), 0.055f, 0.055f, 10, rimDark[0], rimDark[1], rimDark[2])
 
@@ -278,7 +306,17 @@ object BikeMeshFactory {
         }
         // Twin steel brake rotors
         for (s in listOf(-1f, 1f)) {
-            m.addWheelTorusX(s * 0.078f, 0f, 0f, majorR = 0.125f, minorR = 0.014f, majorSegs = 16, minorSegs = 5, rotor[0], rotor[1], rotor[2])
+            m.addWheelTorusX(s * 0.078f, 0f, 0f, majorR = 0.125f, minorR = 0.014f, majorSegs = 32, minorSegs = 6, rotor[0], rotor[1], rotor[2])
+        }
+        // STEP 6: tread sipes around the tire so rotation and rubber read as real
+        for (k in 0 until 30) {
+            val th = (k.toFloat() / 30f) * (2f * PI.toFloat())
+            m.addBox(
+                0f, cos(th) * 0.308f, sin(th) * 0.308f,
+                0.13f, 0.018f, 0.045f,
+                0.05f, 0.05f, 0.06f,
+                rotX = -th,
+            )
         }
         return m.build()
     }
@@ -294,16 +332,16 @@ object BikeMeshFactory {
         val white = floatArrayOf(0.95f, 0.94f, 0.92f)
 
         // Pelvis / hips seated in leather suit
-        m.addSphere(0f, 0.02f, -0.02f, 0.16f, 0.11f, 0.14f, 7, 10, leather[0], leather[1], leather[2])
+        m.addSphere(0f, 0.02f, -0.02f, 0.16f, 0.11f, 0.14f, 12, 18, leather[0], leather[1], leather[2])
         // Broad athletic torso tilted forward in race posture (livery chest accent!)
-        m.addBox(0f, 0.26f, 0.06f, 0.30f, 0.38f, 0.21f, leather[0], leather[1], leather[2], rotX = 0.32f)
+        m.addSphere(0f, 0.27f, 0.05f, 0.165f, 0.23f, 0.125f, 16, 22, leather[0], leather[1], leather[2])
         // Livery chest/shoulder racing panels
         m.addBox(0f, 0.34f, 0.13f, 0.28f, 0.16f, 0.14f, 1f, 1f, 1f, 1f, uTag = 1f, rotX = 0.34f)
         // Iconic MotoGP aerodynamic speed hump along the back!
-        m.addSphere(0f, 0.36f, -0.06f, 0.10f, 0.15f, 0.11f, 6, 8, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addSphere(0f, 0.36f, -0.06f, 0.10f, 0.15f, 0.11f, 12, 16, 1f, 1f, 1f, 1f, uTag = 1f)
         // White collar/shoulder stripes
         for (s in listOf(-1f, 1f)) {
-            m.addSphere(s * 0.19f, 0.42f, 0.12f, 0.085f, 0.078f, 0.085f, 6, 8, white[0], white[1], white[2])
+            m.addSphere(s * 0.19f, 0.42f, 0.12f, 0.085f, 0.078f, 0.085f, 10, 14, white[0], white[1], white[2])
         }
         // Neck brace / leather neck
         m.addCylinderY(0f, 0.49f, 0.17f, 0.065f, 0.058f, 0.09f, 8, leather[0], leather[1], leather[2])
@@ -314,11 +352,11 @@ object BikeMeshFactory {
     private fun buildRiderHead(): GpuMesh {
         val m = MeshBuilder(280)
         // Livery helmet shell!
-        m.addSphere(0f, 0.11f, 0.03f, 0.135f, 0.145f, 0.165f, 10, 14, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addSphere(0f, 0.11f, 0.03f, 0.135f, 0.145f, 0.165f, 18, 26, 1f, 1f, 1f, 1f, uTag = 1f)
         // Aerodynamic rear helmet spoiler fin
         m.addBox(0f, 0.14f, -0.13f, 0.13f, 0.045f, 0.10f, 0.12f, 0.13f, 0.16f, rotX = 0.25f)
         // Dark reflective sunset visor across front face!
-        m.addSphere(0f, 0.11f, 0.115f, 0.118f, 0.065f, 0.082f, 6, 10, 0.06f, 0.08f, 0.14f)
+        m.addSphere(0f, 0.11f, 0.115f, 0.118f, 0.065f, 0.082f, 12, 20, 0.06f, 0.08f, 0.14f)
         // Crisp white racing chin stripe
         m.addBox(0f, 0.03f, 0.14f, 0.10f, 0.03f, 0.06f, 0.96f, 0.95f, 0.92f)
         return m.build()
@@ -332,9 +370,9 @@ object BikeMeshFactory {
         val shoulder = Vec3(0f, 0f, 0f)
         val elbow = Vec3(side * 0.13f, -0.16f, 0.10f)
         val wrist = Vec3(side * 0.14f, -0.18f, 0.34f)
-        m.addTubeBetween(shoulder, elbow, 0.062f, 0.052f, 7, suit[0], suit[1], suit[2])
+        m.addTubeBetween(shoulder, elbow, 0.062f, 0.052f, 12, suit[0], suit[1], suit[2])
         m.addSphere(elbow.x, elbow.y, elbow.z, 0.052f, 0.052f, 0.052f, 5, 7, 0.96f, 0.94f, 0.92f) // Elbow slider!
-        m.addTubeBetween(elbow, wrist, 0.050f, 0.038f, 7, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addTubeBetween(elbow, wrist, 0.050f, 0.038f, 12, 1f, 1f, 1f, 1f, uTag = 1f)
         // Armored glove on grip
         m.addSphere(wrist.x, wrist.y, wrist.z + 0.03f, 0.042f, 0.035f, 0.052f, 5, 7, glove[0], glove[1], glove[2])
         return m.build()
@@ -346,7 +384,7 @@ object BikeMeshFactory {
         val suit = floatArrayOf(0.14f, 0.15f, 0.20f)
         val hip = Vec3(0f, 0f, 0f)
         val knee = Vec3(side * 0.14f, -0.16f, 0.32f)
-        m.addTubeBetween(hip, knee, 0.082f, 0.066f, 7, suit[0], suit[1], suit[2])
+        m.addTubeBetween(hip, knee, 0.082f, 0.066f, 12, suit[0], suit[1], suit[2])
         // Knee puck / slider!
         m.addSphere(knee.x + side * 0.045f, knee.y, knee.z + 0.02f, 0.038f, 0.055f, 0.055f, 5, 7, 0.96f, 0.94f, 0.90f)
         return m.build()
@@ -358,7 +396,7 @@ object BikeMeshFactory {
         val boot = floatArrayOf(0.08f, 0.09f, 0.12f)
         val knee = Vec3(0f, 0f, 0f)
         val ankle = Vec3(side * 0.01f, -0.27f, -0.18f)
-        m.addTubeBetween(knee, ankle, 0.060f, 0.044f, 7, 1f, 1f, 1f, 1f, uTag = 1f)
+        m.addTubeBetween(knee, ankle, 0.060f, 0.044f, 12, 1f, 1f, 1f, 1f, uTag = 1f)
         // Racing boot planted on footpeg
         m.addBox(ankle.x, ankle.y - 0.02f, ankle.z + 0.05f, 0.085f, 0.065f, 0.22f, boot[0], boot[1], boot[2], rotX = 0.15f)
         return m.build()

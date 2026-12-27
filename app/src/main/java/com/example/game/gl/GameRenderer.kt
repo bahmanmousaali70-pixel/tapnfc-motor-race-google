@@ -346,6 +346,11 @@ class GameRenderer(
 
                 physics.resolveBikeSeparation(allBikes)
 
+                // STEP 10: wind/speed streaks rushing past the camera at high speed
+                if (abs(playerBike.speed) > 34f && Random.nextFloat() < 0.75f) {
+                    spawnSpeedStreak(playerBike)
+                }
+
                 // Tire smoke on player controlled drifts/braking
                 if (playerBike.driftIntensity > 0.18f || (playerBike.brakeIntensity > 0.7f && abs(playerBike.speed) > 18f)) {
                     spawnTireSmoke(playerBike)
@@ -390,13 +395,34 @@ class GameRenderer(
             p.vy = (Random.nextFloat() - 0.5f) * 1.2f
             p.vz = -fwd.z * (6f + Random.nextFloat() * 4f)
             p.life = 0f
-            p.maxLife = 0.16f + Random.nextFloat() * 0.08f
-            p.size = 0.30f + Random.nextFloat() * 0.18f
+            p.maxLife = 0.20f + Random.nextFloat() * 0.10f
+            p.size = 0.42f + Random.nextFloat() * 0.26f
             p.r = 1.0f
-            p.g = 0.58f + Random.nextFloat() * 0.25f
+            p.g = 0.66f + Random.nextFloat() * 0.28f
             p.b = 0.18f
             p.additive = true
         }
+    }
+
+    private fun spawnSpeedStreak(bike: BikeState) {
+        val fwd = Vec3(sin(bike.heading), 0f, cos(bike.heading))
+        val right = Vec3(-fwd.z, 0f, fwd.x)
+        val side = if (Random.nextBoolean()) 1f else -1f
+        val start = bike.position + fwd * (10f + Random.nextFloat() * 14f) +
+            right * side * (2.2f + Random.nextFloat() * 3.4f) +
+            Vec3(0f, 0.5f + Random.nextFloat() * 1.8f, 0f)
+        val p = particles[nextParticleIdx]
+        nextParticleIdx = (nextParticleIdx + 1) % particles.size
+        p.active = true
+        p.x = start.x; p.y = start.y; p.z = start.z
+        p.vx = -fwd.x * (26f + abs(bike.speed) * 0.7f)
+        p.vy = 0f
+        p.vz = -fwd.z * (26f + abs(bike.speed) * 0.7f)
+        p.life = 0f
+        p.maxLife = 0.32f
+        p.size = 0.55f + Random.nextFloat() * 0.5f
+        p.r = 0.92f; p.g = 0.88f; p.b = 0.94f
+        p.additive = true
     }
 
     private fun spawnTireSmoke(bike: BikeState) {
@@ -534,6 +560,7 @@ class GameRenderer(
         GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.14f)
         GLES30.glUniform1f(litShader.loc("uEmissiveBoost"), 0.25f)
         GLES30.glUniform1f(litShader.loc("uUseTint"), 0f)
+        GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
         worldMeshes.terrain.draw()
         GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.30f)
         worldMeshes.staticWorld.draw()
@@ -571,14 +598,14 @@ class GameRenderer(
         GLES30.glDepthMask(false)
         fxShader.use()
         GLES30.glUniformMatrix4fv(fxShader.loc("uViewProj"), 1, false, viewProjMatrix, 0)
-        GLES30.glUniform4f(fxShader.loc("uColor"), 0.04f, 0.03f, 0.08f, 0.56f)
+        GLES30.glUniform4f(fxShader.loc("uColor"), 0.03f, 0.02f, 0.06f, 0.44f)
         GLES30.glUniform1f(fxShader.loc("uSoftCircle"), 1f)
         for (bike in allBikes) {
             Matrix.setIdentityM(modelMatrix, 0)
             // Shift drop shadow subtly opposite the low sunset sun direction!
-            Matrix.translateM(modelMatrix, 0, bike.position.x + 0.35f, bike.position.y + 0.04f, bike.position.z + 0.18f)
+            Matrix.translateM(modelMatrix, 0, bike.position.x + 0.85f, bike.position.y + 0.04f, bike.position.z + 0.42f)
             Matrix.rotateM(modelMatrix, 0, bike.heading * MathUtil.RAD_TO_DEG, 0f, 1f, 0f)
-            Matrix.scaleM(modelMatrix, 0, 1.0f + abs(bike.leanAngle) * 0.45f, 1f, 1.0f)
+            Matrix.scaleM(modelMatrix, 0, 1.25f + abs(bike.leanAngle) * 0.45f, 1f, 1.45f)
             GLES30.glUniformMatrix4fv(fxShader.loc("uModel"), 1, false, modelMatrix, 0)
             worldMeshes.shadowQuad.draw()
         }
@@ -596,6 +623,7 @@ class GameRenderer(
         GLES30.glUniform1f(litShader.loc("uFogEnd"), fogEnd)
         GLES30.glUniform1f(litShader.loc("uUseTint"), 1f)
         GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.88f) // Glossy clearcoat paint & visor!
+        GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
 
         for (bike in allBikes) {
             renderBikeAndRider(bike)

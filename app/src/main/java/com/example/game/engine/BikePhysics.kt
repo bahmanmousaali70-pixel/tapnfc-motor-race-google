@@ -307,7 +307,23 @@ class BikePhysics(private val roadNetwork: RoadNetwork) {
                     }
                 }
             }
-            bike.totalRaceDistance = ((bike.lap - 1) * roadNetwork.totalMainLength) + currProgress
+            // Accumulate progress continuously across the start/finish wrap.
+            // Using lap*length+progress made a finisher jump back by almost a
+            // whole lap (progress wraps to ~0), so the winner ranked last.
+            if (!bike.raceDistanceInitialized) {
+                bike.totalRaceDistance = if (currProgress > roadNetwork.totalMainLength * 0.5f) {
+                    currProgress - roadNetwork.totalMainLength
+                } else {
+                    currProgress
+                }
+                bike.raceDistanceInitialized = true
+            } else {
+                var progressDelta = currProgress - prevProgress
+                val halfLoop = roadNetwork.totalMainLength * 0.5f
+                if (progressDelta < -halfLoop) progressDelta += roadNetwork.totalMainLength
+                if (progressDelta > halfLoop) progressDelta -= roadNetwork.totalMainLength
+                bike.totalRaceDistance += progressDelta
+            }
         }
 
         return events

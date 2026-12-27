@@ -187,6 +187,14 @@ uniform float uQuality;     // 0 low, 1 medium, 2 high
 uniform vec3 uPlayerPos;
 uniform vec3 uPlayerFwd;
 uniform float uPlayerBrake;
+uniform sampler2D uAsphaltColor;
+uniform sampler2D uAsphaltNormal;
+uniform sampler2D uAsphaltRough;
+uniform float uUseAsphaltTextures;
+uniform sampler2D uShadowMap;
+uniform mat4 uLightViewProj;
+uniform float uShadowStrength;
+uniform float uShadowTexel;
 
 out vec4 fragColor;
 
@@ -222,6 +230,29 @@ vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 map) {
+    vec3 q0 = dFdx(pos); vec3 q1 = dFdy(pos);
+    vec2 st0 = dFdx(uv); vec2 st1 = dFdy(uv);
+    vec3 S = normalize(q0 * st1.t - q1 * st0.t);
+    vec3 T = normalize(-q0 * st1.s + q1 * st0.s);
+    return normalize(mat3(S, T, N) * map);
+}
+float shadowFactor(vec3 pos, vec3 N, vec3 L) {
+    if (uShadowStrength <= 0.001) return 1.0;
+    vec4 lightPos = uLightViewProj * vec4(pos, 1.0);
+    vec3 coords = lightPos.xyz / max(lightPos.w, 0.0001) * 0.5 + 0.5;
+    if (coords.x < 0.0 || coords.x > 1.0 || coords.y < 0.0 || coords.y > 1.0 || coords.z > 1.0) return 1.0;
+    float bias = max(0.0022 * (1.0 - max(dot(N, L), 0.0)), 0.00055);
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            float depth = texture(uShadowMap, coords.xy + vec2(float(x), float(y)) * uShadowTexel).r;
+            shadow += coords.z - bias > depth ? 1.0 : 0.0;
+        }
+    }
+    return 1.0 - (shadow / 9.0) * uShadowStrength;
+}
+
 void main() {
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(uSunDir);
@@ -240,6 +271,14 @@ void main() {
     float seam = 1.0 - smoothstep(0.0, 0.045, abs(fract(v * 0.055) - 0.5) * 18.0 - 8.55);
     col *= 1.0 - seam * 0.35;
 
+    vec2 asphaltUV = vec2(u * 2.35, v * 0.138);
+    vec3 asphaltTex = texture(uAsphaltColor, asphaltUV).rgb;
+    float asphaltRoughTex = texture(uAsphaltRough, asphaltUV).g;
+    if (uUseAsphaltTextures > 0.5) {
+        // Real CC0 PBR asphalt detail under the procedural wear/markings.
+        col = mix(col, asphaltTex * vec3(0.42, 0.42, 0.46), 0.82);
+    }
+
     // STEP 2: cracks cut into the surface (ridged noise) + normal perturbation
     float ridge = 1.0 - abs(2.0 * fbm(wp * 0.55 + 11.0) - 1.0);
     float crack = smoothstep(0.965, 0.995, ridge) * smoothstep(0.35, 0.6, fbm(wp * 0.08));
@@ -249,13 +288,19 @@ void main() {
     float hX = fbm((wp + vec2(e, 0.0)) * 3.2);
     float hZ = fbm((wp + vec2(0.0, e)) * 3.2);
     vec3 N = normalize(vNormal + vec3(hC - hX, 0.0, hC - hZ) * 0.55);
+    if (uUseAsphaltTextures > 0.5) {
+        vec3 nMap = texture(uAsphaltNormal, asphaltUV).rgb * 2.0 - 1.0;
+        nMap.xy *= 0.72;
+        N = perturbNormal(normalize(vNormal), vWorldPos, asphaltUV, normalize(nMap));
+    }
 
     // STEP 3: wet/dry split by roughness mask - puddles are dark and mirror-like,
     // dry asphalt stays rough and matte.
     float puddleNoise = fbm(vec2(u * 4.6 + 1.3, v * 0.075));
     float wetness = smoothstep(0.60, 0.74, puddleNoise) * (0.55 + 0.45 * step(0.5, uQuality));
     float damp = smoothstep(0.38, 0.55, puddleNoise) * 0.5;
-    float roughness = mix(0.92, 0.08, max(wetness, damp * 0.6));
+    float dryRoughness = mix(0.92, clamp(asphaltRoughTex, 0.35, 1.0), uUseAsphaltTextures);
+    float roughness = mix(dryRoughness, 0.08, max(wetness, damp * 0.6));
     col *= mix(1.0, 0.55, wetness) * mix(1.0, 0.82, damp);
 
     float wear = exp(-pow((u - 0.32) * 7.0, 2.0)) + exp(-pow((u - 0.68) * 7.0, 2.0));
@@ -296,7 +341,8 @@ void main() {
     // STEP 5: low sunset key light, soft wrap diffuse, cool sky fill
     float diff = max(dot(N, L), 0.0);
     float wrap = clamp((dot(N, L) + 0.45) / 1.45, 0.0, 1.0);
-    vec3 lit = col * (vec3(0.34, 0.32, 0.46) + vec3(1.18, 0.62, 0.34) * (diff * 0.75 + wrap * wrap * 0.35));
+    float shadow = shadowFactor(vWorldPos, N, L) * (1.0 - isTunnel) + isTunnel;
+    vec3 lit = col * (vec3(0.34, 0.32, 0.46) + vec3(1.18, 0.62, 0.34) * (diff * 0.75 + wrap * wrap * 0.35) * shadow);
 
     if (isTunnel > 0.5) {
         float pool = pow(0.5 + 0.5 * cos(v * 0.28), 3.0);
@@ -315,7 +361,7 @@ void main() {
     vec3 H = normalize(L + V);
     float specPower = mix(14.0, 240.0, 1.0 - roughness);
     float sunSpec = pow(max(dot(N, H), 0.0), specPower) * mix(0.10, 1.5, wetness) * (1.0 - isTunnel);
-    lit += vec3(1.30, 0.72, 0.36) * sunSpec;
+    lit += vec3(1.30, 0.72, 0.36) * sunSpec * shadow;
 
     if (uQuality > 0.2) {
         vec3 toRoad = vWorldPos - uPlayerPos;
@@ -451,6 +497,14 @@ uniform float uEmissiveBoost;
 uniform vec3 uTint;
 uniform float uUseTint;      // 1 = multiply vColor by uTint where vUV.x > 0.5
 uniform float uTime;
+uniform sampler2D uGroundColor;
+uniform sampler2D uGroundNormal;
+uniform sampler2D uGroundRough;
+uniform float uUseGroundTextures;
+uniform sampler2D uShadowMap;
+uniform mat4 uLightViewProj;
+uniform float uShadowStrength;
+uniform float uShadowTexel;
 
 out vec4 fragColor;
 
@@ -482,10 +536,33 @@ float fbm(vec2 p) {
     return v;
 }
 
+vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 map) {
+    vec3 q0 = dFdx(pos); vec3 q1 = dFdy(pos);
+    vec2 st0 = dFdx(uv); vec2 st1 = dFdy(uv);
+    vec3 S = normalize(q0 * st1.t - q1 * st0.t);
+    vec3 T = normalize(-q0 * st1.s + q1 * st0.s);
+    return normalize(mat3(S, T, N) * map);
+}
+
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+float shadowFactor(vec3 pos, vec3 N, vec3 L) {
+    if (uShadowStrength <= 0.001) return 1.0;
+    vec4 lightPos = uLightViewProj * vec4(pos, 1.0);
+    vec3 coords = lightPos.xyz / max(lightPos.w, 0.0001) * 0.5 + 0.5;
+    if (coords.x < 0.0 || coords.x > 1.0 || coords.y < 0.0 || coords.y > 1.0 || coords.z > 1.0) return 1.0;
+    float bias = max(0.0022 * (1.0 - max(dot(N, L), 0.0)), 0.00055);
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            float depth = texture(uShadowMap, coords.xy + vec2(float(x), float(y)) * uShadowTexel).r;
+            shadow += coords.z - bias > depth ? 1.0 : 0.0;
+        }
+    }
+    return 1.0 - (shadow / 9.0) * uShadowStrength;
+}
 vec3 applyFog(vec3 col, float dist, vec3 viewDir, vec3 L, float strength) {
     float fog = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
     fog = fog * fog * strength;
@@ -524,6 +601,17 @@ void main() {
         vec2 tp = vWorldPos.xz * 0.35 + vWorldPos.yy * 0.21;
         float detail = fbm(tp * 2.2) * 0.6 + noise(tp * 9.0) * 0.4;
         baseCol *= 0.88 + detail * 0.24;
+        if (uUseGroundTextures > 0.5) {
+            vec2 groundUV = vWorldPos.xz * 0.055;
+            vec3 groundTex = texture(uGroundColor, groundUV).rgb;
+            float groundDetail = dot(groundTex, vec3(0.3333));
+            // Keep the authored terrain hue (grass/sand/rock) and borrow the
+            // real CC0 texture's fine luminance + normal detail.
+            baseCol *= mix(0.68, 1.42, groundDetail);
+            vec3 gn = texture(uGroundNormal, groundUV).rgb * 2.0 - 1.0;
+            gn.xy *= 0.55;
+            N = perturbNormal(N, vWorldPos, groundUV, normalize(gn));
+        }
         float ridge = 1.0 - abs(2.0 * fbm(tp * 0.9 + 5.0) - 1.0);
         float crack = smoothstep(0.96, 0.995, ridge) * clamp(N.y * 0.5 + 0.65, 0.15, 1.0);
         baseCol *= 1.0 - crack * 0.30;
@@ -546,7 +634,8 @@ void main() {
     float wrap = clamp((dot(N, L) + 0.5) / 1.5, 0.0, 1.0);
     vec3 hemi = mix(vec3(0.24, 0.18, 0.26), vec3(0.40, 0.34, 0.58), N.y * 0.5 + 0.5);
     vec3 sunCol = vec3(1.22, 0.62, 0.32);
-    vec3 col = baseCol * ao * (hemi + sunCol * (diff * 0.80 + wrap * wrap * 0.38));
+    float shadow = shadowFactor(vWorldPos, N, L);
+    vec3 col = baseCol * ao * (hemi + sunCol * (diff * 0.80 + wrap * wrap * 0.38) * shadow);
 
     // STEP 7: clearcoat - tight top-coat lobe + broader paint lobe + fresnel
     // STEP 8: environment reflection of the sunset sky gradient on glossy paint
@@ -558,9 +647,9 @@ void main() {
     vec3 R = reflect(-V, N);
     vec3 envRefl = mix(vec3(0.98, 0.48, 0.26), vec3(0.18, 0.20, 0.44), clamp(R.y * 1.8 + 0.25, 0.0, 1.0));
     float sunRefl = pow(max(dot(R, L), 0.0), 90.0);
-    col += vec3(1.30, 0.78, 0.44) * (clearcoat + paintSpec * 0.55) * uSpecStrength;
+    col += vec3(1.30, 0.78, 0.44) * (clearcoat + paintSpec * 0.55) * uSpecStrength * shadow;
     col += envRefl * fresnel * uSpecStrength * 0.55;
-    col += vec3(1.35, 0.72, 0.38) * sunRefl * uSpecStrength * 0.9;
+    col += vec3(1.35, 0.72, 0.38) * sunRefl * uSpecStrength * 0.9 * shadow;
 
     col += baseCol * uEmissiveBoost;
 
@@ -616,4 +705,146 @@ void main() {
     fragColor = c;
 }
 """
+    // =========================================================================
+    // 6. TEXTURED PBR SHADER FOR REAL GLB BIKE + RIDER MODELS
+    // =========================================================================
+    const val PBR_VS = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 3) in vec2 aUV;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vUV;
+void main() {
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = mat3(uModel) * aNormal;
+    vUV = aUV;
+    gl_Position = uViewProj * wp;
+}
+"""
+
+    const val PBR_FS = """#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+uniform sampler2D uBaseColor;
+uniform sampler2D uOrm;       // R=AO, G=roughness, B=metallic (glTF convention)
+uniform sampler2D uNormalMap;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform vec3 uTint;
+uniform float uTintStrength;
+uniform sampler2D uShadowMap;
+uniform mat4 uLightViewProj;
+uniform float uShadowStrength;
+uniform float uShadowTexel;
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+float distributionGGX(vec3 N, vec3 H, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float ndh = max(dot(N, H), 0.0);
+    float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * denom * denom, 0.0001);
+}
+float geometrySchlickGGX(float ndv, float roughness) {
+    float r = roughness + 1.0;
+    float k = r * r / 8.0;
+    return ndv / max(ndv * (1.0 - k) + k, 0.0001);
+}
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, vec3 map) {
+    vec3 q0 = dFdx(pos); vec3 q1 = dFdy(pos);
+    vec2 st0 = dFdx(uv); vec2 st1 = dFdy(uv);
+    vec3 S = normalize(q0 * st1.t - q1 * st0.t);
+    vec3 T = normalize(-q0 * st1.s + q1 * st0.s);
+    return normalize(mat3(S, T, N) * map);
+}
+float shadowFactor(vec3 pos, vec3 N, vec3 L) {
+    if (uShadowStrength <= 0.001) return 1.0;
+    vec4 lightPos = uLightViewProj * vec4(pos, 1.0);
+    vec3 coords = lightPos.xyz / max(lightPos.w, 0.0001) * 0.5 + 0.5;
+    if (coords.x < 0.0 || coords.x > 1.0 || coords.y < 0.0 || coords.y > 1.0 || coords.z > 1.0) return 1.0;
+    float bias = max(0.0022 * (1.0 - max(dot(N, L), 0.0)), 0.00055);
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            float depth = texture(uShadowMap, coords.xy + vec2(float(x), float(y)) * uShadowTexel).r;
+            shadow += coords.z - bias > depth ? 1.0 : 0.0;
+        }
+    }
+    return 1.0 - (shadow / 9.0) * uShadowStrength;
+}
+void main() {
+    vec4 baseSample = texture(uBaseColor, vUV);
+    vec3 albedo = baseSample.rgb;
+    // Gentle livery tint: enough to tell rivals apart without repainting
+    // tyres, engine and rider leathers a flat colour.
+    float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    albedo = mix(albedo, albedo * (0.35 + uTint * 1.45), uTintStrength * smoothstep(0.08, 0.45, luminance));
+    vec3 orm = texture(uOrm, vUV).rgb;
+    float ao = clamp(orm.r, 0.15, 1.0);
+    float roughness = clamp(orm.g, 0.05, 1.0);
+    float metallic = clamp(orm.b, 0.0, 1.0);
+    vec3 nMap = texture(uNormalMap, vUV).rgb * 2.0 - 1.0;
+    vec3 N = perturbNormal(normalize(vNormal), vWorldPos, vUV, normalize(nMap));
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(uSunDir);
+    vec3 H = normalize(L + V);
+    float ndv = max(dot(N, V), 0.0);
+    float ndl = max(dot(N, L), 0.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+    float D = distributionGGX(N, H, roughness);
+    float G = geometrySchlickGGX(ndv, roughness) * geometrySchlickGGX(ndl, roughness);
+    vec3 specular = D * G * F / max(4.0 * ndv * ndl, 0.001);
+    vec3 kd = (vec3(1.0) - F) * (1.0 - metallic);
+    vec3 sunColor = vec3(2.35, 1.18, 0.58);
+    float shadow = shadowFactor(vWorldPos, N, L);
+    vec3 direct = (kd * albedo / PI + specular) * sunColor * ndl * shadow;
+    // Sunset image-based-lighting approximation: warm horizon, violet zenith,
+    // dark ground bounce. This is what makes paint/glass/metal read as real.
+    vec3 R = reflect(-V, N);
+    vec3 env = mix(vec3(0.16, 0.10, 0.16), vec3(1.05, 0.48, 0.24), smoothstep(-0.35, 0.25, R.y));
+    env = mix(env, vec3(0.16, 0.20, 0.48), smoothstep(0.25, 0.95, R.y));
+    float sunReflection = pow(max(dot(R, L), 0.0), mix(18.0, 260.0, 1.0 - roughness));
+    vec3 envF = fresnelSchlick(ndv, F0);
+    vec3 ambient = (kd * albedo * vec3(0.30, 0.26, 0.42) + env * envF * (1.0 - roughness * 0.72)) * ao;
+    vec3 col = direct + ambient + vec3(1.35, 0.72, 0.36) * sunReflection * (0.25 + metallic * 0.75) * shadow;
+    float dist = length(vWorldPos - uCamPos);
+    float fog = clamp((dist - uFogStart) / max(uFogEnd - uFogStart, 1.0), 0.0, 1.0);
+    vec3 viewDir = (vWorldPos - uCamPos) / max(dist, 0.001);
+    float sunAmount = pow(max(dot(viewDir, L), 0.0), 6.0);
+    vec3 fogCol = mix(uFogColor, vec3(1.05, 0.55, 0.28), sunAmount * 0.75);
+    col = mix(col, fogCol, fog * fog);
+    col = aces(col * 1.10);
+    col = mix(col, col * vec3(1.04, 0.99, 0.94), 0.55);
+    fragColor = vec4(col, 1.0);
+}
+"""
+
+    const val DEPTH_VS = """#version 300 es
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel;
+uniform mat4 uLightViewProj;
+void main() { gl_Position = uLightViewProj * (uModel * vec4(aPos, 1.0)); }
+"""
+    const val DEPTH_FS = """#version 300 es
+precision mediump float;
+void main() {}
+"""
+
 }

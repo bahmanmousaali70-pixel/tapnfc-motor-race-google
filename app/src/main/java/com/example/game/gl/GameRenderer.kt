@@ -1,6 +1,8 @@
 package com.example.game.gl
 
+import android.content.res.AssetManager
 import android.opengl.GLES30
+import android.util.Log
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.game.audio.EngineAudio
@@ -17,8 +19,10 @@ import com.example.game.model.GamePhase
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.HudState
 import com.example.game.model.MinimapBikeDot
+import com.example.game.model.RaceRanking
 import com.example.game.model.RaceResultRow
 import com.example.game.world.RoadNetwork
+import java.nio.IntBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
@@ -44,6 +48,7 @@ private class Particle(
 )
 
 class GameRenderer(
+    private val assetManager: AssetManager,
     private val roadNetwork: RoadNetwork,
     private val engineAudio: EngineAudio,
     initialQuality: GraphicsQuality,
@@ -65,9 +70,21 @@ class GameRenderer(
     private lateinit var oceanShader: ShaderProgram
     private lateinit var litShader: ShaderProgram
     private lateinit var fxShader: ShaderProgram
+    private lateinit var pbrShader: ShaderProgram
+    private lateinit var depthShader: ShaderProgram
 
     private lateinit var worldMeshes: WorldMeshes
     private lateinit var bikeMeshes: BikeMeshes
+    private var realBikeModels: List<GlbModel> = emptyList()
+    private var realRiderModel: GlbModel? = null
+    private var asphaltTextures: IntArray = IntArray(0)
+    private var groundTextures: IntArray = IntArray(0)
+    private var shadowFbo = 0
+    private var shadowTexture = 0
+    private var shadowSize = 0
+    private val lightViewMatrix = FloatArray(16)
+    private val lightProjMatrix = FloatArray(16)
+    private val lightViewProjMatrix = FloatArray(16)
 
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -196,6 +213,7 @@ class GameRenderer(
             heading = pHeading,
             trackIndex = pSample.index,
             trackProgress = roadNetwork.getLoopProgress(pSample.index),
+            totalRaceDistance = initialRaceDistance(roadNetwork.getLoopProgress(pSample.index)),
             lateralOffset = pLane,
             currentZone = pSample.zone,
         )
@@ -222,6 +240,7 @@ class GameRenderer(
                     heading = h,
                     trackIndex = rs.index,
                     trackProgress = roadNetwork.getLoopProgress(rs.index),
+                    totalRaceDistance = initialRaceDistance(roadNetwork.getLoopProgress(rs.index)),
                     lateralOffset = lane,
                     currentZone = rs.zone,
                 )
@@ -238,6 +257,13 @@ class GameRenderer(
         camRollDeg = 0f
     }
 
+    private fun initialRaceDistance(loopProgress: Float): Float =
+        if (loopProgress > roadNetwork.totalMainLength * 0.5f) {
+            loopProgress - roadNetwork.totalMainLength
+        } else {
+            loopProgress
+        }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.28f, 0.16f, 0.34f, 1.0f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -250,9 +276,37 @@ class GameRenderer(
         oceanShader = ShaderProgram(Shaders.OCEAN_VS, Shaders.OCEAN_FS, "Ocean")
         litShader = ShaderProgram(Shaders.LIT_VS, Shaders.LIT_FS, "Lit")
         fxShader = ShaderProgram(Shaders.FX_VS, Shaders.FX_FS, "Fx")
+        pbrShader = ShaderProgram(Shaders.PBR_VS, Shaders.PBR_FS, "PbrGlb")
+        depthShader = ShaderProgram(Shaders.DEPTH_VS, Shaders.DEPTH_FS, "ShadowDepth")
 
         worldMeshes = WorldMeshFactory.build(roadNetwork)
         bikeMeshes = BikeMeshFactory.build()
+        try {
+            realBikeModels = listOf(
+                GlbModel.load(assetManager, "models/player-bike.glb"),
+                GlbModel.load(assetManager, "models/rival-bike-red.glb"),
+                GlbModel.load(assetManager, "models/rival-bike-super.glb"),
+            )
+            realRiderModel = GlbModel.load(assetManager, "models/rider.glb", poseRider = true)
+            asphaltTextures = intArrayOf(
+                AssetTextures.load(assetManager, "textures/asphalt-color.jpg", srgb = true),
+                AssetTextures.load(assetManager, "textures/asphalt-normal.jpg", srgb = false),
+                AssetTextures.load(assetManager, "textures/asphalt-rough.jpg", srgb = false),
+            )
+            groundTextures = intArrayOf(
+                AssetTextures.load(assetManager, "textures/grass-color.jpg", srgb = true),
+                AssetTextures.load(assetManager, "textures/grass-normal.jpg", srgb = false),
+                AssetTextures.load(assetManager, "textures/grass-rough.jpg", srgb = false),
+            )
+        } catch (e: Exception) {
+            // Never let an asset problem take the whole game down: the
+            // procedural bike/world remains as a safe fallback.
+            Log.e("SunsetMotoGL", "Real model/texture load failed; using fallback", e)
+            realBikeModels = emptyList()
+            realRiderModel = null
+            asphaltTextures = IntArray(0)
+            groundTextures = IntArray(0)
+        }
         lastFrameNs = System.nanoTime()
         emitHudNow()
     }
@@ -526,7 +580,117 @@ class GameRenderer(
         Matrix.multiplyMM(viewProjMatrix, 0, projMatrix, 0, viewMatrix, 0)
     }
 
+
+    private fun desiredShadowSize(): Int = when (quality) {
+        GraphicsQuality.LOW -> 0
+        GraphicsQuality.MEDIUM -> 1024
+        GraphicsQuality.HIGH -> 2048
+    }
+
+    private fun ensureShadowMap(size: Int): Boolean {
+        if (size <= 0) return false
+        if (shadowFbo != 0 && shadowTexture != 0 && shadowSize == size) return true
+        if (shadowTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(shadowTexture), 0)
+        if (shadowFbo != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+        val textures = IntArray(1)
+        GLES30.glGenTextures(1, textures, 0)
+        shadowTexture = textures[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTexture)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24, size, size, 0,
+            GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, null,
+        )
+        val fbos = IntArray(1)
+        GLES30.glGenFramebuffers(1, fbos, 0)
+        shadowFbo = fbos[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+            GLES30.GL_TEXTURE_2D, shadowTexture, 0,
+        )
+        GLES30.glDrawBuffers(1, IntBuffer.wrap(intArrayOf(GLES30.GL_NONE)))
+        GLES30.glReadBuffer(GLES30.GL_NONE)
+        val complete = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) ==
+            GLES30.GL_FRAMEBUFFER_COMPLETE
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        shadowSize = if (complete) size else 0
+        if (!complete) Log.e("SunsetMotoGL", "Shadow framebuffer incomplete; shadows disabled")
+        return complete
+    }
+
+    private fun renderShadowMap() {
+        val size = desiredShadowSize()
+        if (!ensureShadowMap(size)) return
+        val sun = Vec3(Shaders.SUN_DIR[0], Shaders.SUN_DIR[1], Shaders.SUN_DIR[2]).normalized()
+        val center = playerBike.position
+        val eye = center + sun * 150f
+        Matrix.setLookAtM(
+            lightViewMatrix, 0,
+            eye.x, eye.y, eye.z,
+            center.x, center.y, center.z,
+            0f, 1f, 0f,
+        )
+        val extent = 78f
+        Matrix.orthoM(lightProjMatrix, 0, -extent, extent, -extent, extent, 25f, 290f)
+        Matrix.multiplyMM(lightViewProjMatrix, 0, lightProjMatrix, 0, lightViewMatrix, 0)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
+        GLES30.glViewport(0, 0, shadowSize, shadowSize)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glPolygonOffset(2.0f, 4.0f)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_FRONT)
+        depthShader.use()
+        GLES30.glUniformMatrix4fv(
+            depthShader.loc("uLightViewProj"), 1, false, lightViewProjMatrix, 0,
+        )
+        Matrix.setIdentityM(modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(depthShader.loc("uModel"), 1, false, modelMatrix, 0)
+        worldMeshes.staticWorld.draw()
+        if (realBikeModels.isNotEmpty() && realRiderModel != null) {
+            for (bike in allBikes) {
+                val model = realBikeModelFor(bike)
+                val bikeMatrix = realBikeMatrix(bike, model)
+                GLES30.glUniformMatrix4fv(depthShader.loc("uModel"), 1, false, bikeMatrix, 0)
+                model.draw()
+                if (!(bike.isPlayer && cameraMode == CameraMode.ONBOARD &&
+                        phase != GamePhase.MAIN_MENU)
+                ) {
+                    val riderMatrix = realRiderMatrix(bike)
+                    GLES30.glUniformMatrix4fv(depthShader.loc("uModel"), 1, false, riderMatrix, 0)
+                    realRiderModel?.draw()
+                }
+            }
+        }
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
+    }
+
+    private fun bindShadowMap(shader: ShaderProgram) {
+        val enabled = shadowSize > 0 && shadowTexture != 0 && desiredShadowSize() > 0
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (enabled) shadowTexture else 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform1i(shader.loc("uShadowMap"), 3)
+        GLES30.glUniformMatrix4fv(shader.loc("uLightViewProj"), 1, false, lightViewProjMatrix, 0)
+        GLES30.glUniform1f(shader.loc("uShadowStrength"), if (enabled) 0.82f else 0f)
+        GLES30.glUniform1f(
+            shader.loc("uShadowTexel"),
+            if (shadowSize > 0) 1f / shadowSize.toFloat() else 0f,
+        )
+    }
+
     private fun renderScene() {
+        renderShadowMap()
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         val fogStart = quality.drawDistance * 0.34f
@@ -561,7 +725,17 @@ class GameRenderer(
         GLES30.glUniform1f(litShader.loc("uEmissiveBoost"), 0.25f)
         GLES30.glUniform1f(litShader.loc("uUseTint"), 0f)
         GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
+        bindShadowMap(litShader)
+        bindTextures(groundTextures)
+        GLES30.glUniform1i(litShader.loc("uGroundColor"), 0)
+        GLES30.glUniform1i(litShader.loc("uGroundNormal"), 1)
+        GLES30.glUniform1i(litShader.loc("uGroundRough"), 2)
+        GLES30.glUniform1f(
+            litShader.loc("uUseGroundTextures"),
+            if (groundTextures.size == 3) 1f else 0f,
+        )
         worldMeshes.terrain.draw()
+        GLES30.glUniform1f(litShader.loc("uUseGroundTextures"), 0f)
         GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.30f)
         worldMeshes.staticWorld.draw()
 
@@ -579,6 +753,15 @@ class GameRenderer(
         GLES30.glUniform3f(roadShader.loc("uPlayerPos"), playerBike.position.x, playerBike.position.y, playerBike.position.z)
         GLES30.glUniform3f(roadShader.loc("uPlayerFwd"), pFwd.x, pFwd.y, pFwd.z)
         GLES30.glUniform1f(roadShader.loc("uPlayerBrake"), playerBike.brakeIntensity)
+        bindShadowMap(roadShader)
+        bindTextures(asphaltTextures)
+        GLES30.glUniform1i(roadShader.loc("uAsphaltColor"), 0)
+        GLES30.glUniform1i(roadShader.loc("uAsphaltNormal"), 1)
+        GLES30.glUniform1i(roadShader.loc("uAsphaltRough"), 2)
+        GLES30.glUniform1f(
+            roadShader.loc("uUseAsphaltTextures"),
+            if (asphaltTextures.size == 3) 1f else 0f,
+        )
         worldMeshes.road.draw()
 
         // 4. ANIMATED SUNSET OCEAN (shimmering golden glitter path!)
@@ -612,21 +795,51 @@ class GameRenderer(
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        // 6. DETAILED CLEARCOAT MOTORCYCLES & ARTICULATED HUMAN RIDERS
+        // 6. REAL TEXTURED GLB MOTORCYCLES & RIDER (procedural fallback only
+        // if an asset ever fails to load on a device).
         GLES30.glEnable(GLES30.GL_CULL_FACE)
-        litShader.use()
-        GLES30.glUniformMatrix4fv(litShader.loc("uViewProj"), 1, false, viewProjMatrix, 0)
-        GLES30.glUniform3f(litShader.loc("uCamPos"), camPos.x, camPos.y, camPos.z)
-        GLES30.glUniform3fv(litShader.loc("uSunDir"), 1, Shaders.SUN_DIR, 0)
-        GLES30.glUniform3fv(litShader.loc("uFogColor"), 1, fogColor, 0)
-        GLES30.glUniform1f(litShader.loc("uFogStart"), fogStart)
-        GLES30.glUniform1f(litShader.loc("uFogEnd"), fogEnd)
-        GLES30.glUniform1f(litShader.loc("uUseTint"), 1f)
-        GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.88f) // Glossy clearcoat paint & visor!
-        GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
+        if (realBikeModels.isNotEmpty() && realRiderModel != null) {
+            pbrShader.use()
+            GLES30.glUniformMatrix4fv(pbrShader.loc("uViewProj"), 1, false, viewProjMatrix, 0)
+            GLES30.glUniform3f(pbrShader.loc("uCamPos"), camPos.x, camPos.y, camPos.z)
+            GLES30.glUniform3fv(pbrShader.loc("uSunDir"), 1, Shaders.SUN_DIR, 0)
+            GLES30.glUniform3fv(pbrShader.loc("uFogColor"), 1, fogColor, 0)
+            GLES30.glUniform1f(pbrShader.loc("uFogStart"), fogStart)
+            GLES30.glUniform1f(pbrShader.loc("uFogEnd"), fogEnd)
+            GLES30.glUniform1i(pbrShader.loc("uBaseColor"), 0)
+            GLES30.glUniform1i(pbrShader.loc("uOrm"), 1)
+            GLES30.glUniform1i(pbrShader.loc("uNormalMap"), 2)
+            bindShadowMap(pbrShader)
+            for (bike in allBikes) renderRealBikeAndRider(bike)
 
-        for (bike in allBikes) {
-            renderBikeAndRider(bike)
+            // Crisp emissive head/brake lights over the real model.
+            litShader.use()
+            GLES30.glUniformMatrix4fv(litShader.loc("uViewProj"), 1, false, viewProjMatrix, 0)
+            GLES30.glUniform3f(litShader.loc("uCamPos"), camPos.x, camPos.y, camPos.z)
+            GLES30.glUniform3fv(litShader.loc("uSunDir"), 1, Shaders.SUN_DIR, 0)
+            GLES30.glUniform3fv(litShader.loc("uFogColor"), 1, fogColor, 0)
+            GLES30.glUniform1f(litShader.loc("uFogStart"), fogStart)
+            GLES30.glUniform1f(litShader.loc("uFogEnd"), fogEnd)
+            GLES30.glUniform1f(litShader.loc("uUseTint"), 0f)
+            GLES30.glUniform1f(litShader.loc("uUseGroundTextures"), 0f)
+            GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.88f)
+            GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
+            bindShadowMap(litShader)
+            for (bike in allBikes) renderBikeLights(bike)
+        } else {
+            litShader.use()
+            GLES30.glUniformMatrix4fv(litShader.loc("uViewProj"), 1, false, viewProjMatrix, 0)
+            GLES30.glUniform3f(litShader.loc("uCamPos"), camPos.x, camPos.y, camPos.z)
+            GLES30.glUniform3fv(litShader.loc("uSunDir"), 1, Shaders.SUN_DIR, 0)
+            GLES30.glUniform3fv(litShader.loc("uFogColor"), 1, fogColor, 0)
+            GLES30.glUniform1f(litShader.loc("uFogStart"), fogStart)
+            GLES30.glUniform1f(litShader.loc("uFogEnd"), fogEnd)
+            GLES30.glUniform1f(litShader.loc("uUseTint"), 1f)
+            GLES30.glUniform1f(litShader.loc("uUseGroundTextures"), 0f)
+            GLES30.glUniform1f(litShader.loc("uSpecStrength"), 0.88f)
+            GLES30.glUniform1f(litShader.loc("uTime"), worldTime)
+            bindShadowMap(litShader)
+            for (bike in allBikes) renderBikeAndRider(bike)
         }
 
         // 7. ACTIVE CHECKPOINT LIGHT ARCH (in Race Mode)
@@ -657,6 +870,89 @@ class GameRenderer(
 
         // 8. EXHAUST SHIFT FLAMES & TIRE DRIFT SMOKE PARTICLES
         renderParticles()
+    }
+
+
+    private fun bindTextures(textures: IntArray) {
+        for (i in textures.indices) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[i])
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    private fun bikeRootMatrix(bike: BikeState): FloatArray {
+        Matrix.setIdentityM(bikeRootMatrix, 0)
+        Matrix.translateM(bikeRootMatrix, 0, bike.position.x, bike.position.y, bike.position.z)
+        Matrix.rotateM(bikeRootMatrix, 0, bike.heading * MathUtil.RAD_TO_DEG, 0f, 1f, 0f)
+        Matrix.rotateM(bikeRootMatrix, 0, bike.leanAngle * MathUtil.RAD_TO_DEG, 0f, 0f, 1f)
+        Matrix.translateM(bikeRootMatrix, 0, 0f, 0f, BikeMeshFactory.REAR_WHEEL_Z)
+        Matrix.rotateM(bikeRootMatrix, 0, -bike.pitchAngle * MathUtil.RAD_TO_DEG, 1f, 0f, 0f)
+        Matrix.translateM(bikeRootMatrix, 0, 0f, 0f, -BikeMeshFactory.REAR_WHEEL_Z)
+        return bikeRootMatrix
+    }
+
+    private fun realBikeModelFor(bike: BikeState): GlbModel = when {
+        bike.isPlayer -> realBikeModels[0]
+        bike.id % 2 == 1 -> realBikeModels[1]
+        else -> realBikeModels[2]
+    }
+
+    private fun realBikeMatrix(bike: BikeState, model: GlbModel): FloatArray {
+        val root = bikeRootMatrix(bike)
+        System.arraycopy(root, 0, modelMatrix, 0, 16)
+        Matrix.translateM(modelMatrix, 0, 0f, bike.suspensionOffset * 0.55f, 0f)
+        Matrix.scaleM(modelMatrix, 0, 0.94f, 0.94f, 0.94f)
+        Matrix.translateM(modelMatrix, 0, 0f, -model.minY, 0f)
+        return modelMatrix
+    }
+
+    private fun realRiderMatrix(bike: BikeState): FloatArray {
+        val root = bikeRootMatrix(bike)
+        System.arraycopy(root, 0, modelMatrix, 0, 16)
+        Matrix.translateM(
+            modelMatrix, 0,
+            -bike.riderLateralShift * 0.16f,
+            0.76f + bike.suspensionOffset * 0.45f,
+            -0.24f + bike.riderForeAft * 0.09f,
+        )
+        Matrix.rotateM(modelMatrix, 0, bike.riderLateralShift * 11f, 0f, 0f, 1f)
+        Matrix.rotateM(
+            modelMatrix, 0,
+            bike.riderTuck * 7f + bike.riderForeAft * 6f,
+            1f, 0f, 0f,
+        )
+        Matrix.scaleM(modelMatrix, 0, 0.93f, 0.93f, 0.93f)
+        return modelMatrix
+    }
+
+    private fun renderRealBikeAndRider(bike: BikeState) {
+        val model = realBikeModelFor(bike)
+        val bikeMatrix = realBikeMatrix(bike, model)
+        GLES30.glUniformMatrix4fv(pbrShader.loc("uModel"), 1, false, bikeMatrix, 0)
+        GLES30.glUniform3fv(pbrShader.loc("uTint"), 1, bike.livery.primaryColor, 0)
+        GLES30.glUniform1f(pbrShader.loc("uTintStrength"), if (bike.isPlayer) 0.06f else 0.34f)
+        model.draw()
+
+        if (bike.isPlayer && cameraMode == CameraMode.ONBOARD && phase != GamePhase.MAIN_MENU) return
+        val rider = realRiderModel ?: return
+        val riderMatrix = realRiderMatrix(bike)
+        GLES30.glUniformMatrix4fv(pbrShader.loc("uModel"), 1, false, riderMatrix, 0)
+        GLES30.glUniform3fv(pbrShader.loc("uTint"), 1, bike.livery.primaryColor, 0)
+        GLES30.glUniform1f(pbrShader.loc("uTintStrength"), 0.42f)
+        rider.draw()
+    }
+
+    private fun renderBikeLights(bike: BikeState) {
+        val root = bikeRootMatrix(bike)
+        System.arraycopy(root, 0, modelMatrix, 0, 16)
+        Matrix.translateM(modelMatrix, 0, 0f, bike.suspensionOffset * 0.55f, 0f)
+        GLES30.glUniformMatrix4fv(litShader.loc("uModel"), 1, false, modelMatrix, 0)
+        GLES30.glUniform1f(litShader.loc("uEmissiveBoost"), 1.15f)
+        bikeMeshes.headLight.draw()
+        GLES30.glUniform1f(litShader.loc("uEmissiveBoost"), 0.35f + bike.brakeIntensity * 3.4f)
+        bikeMeshes.brakeLight.draw()
+        GLES30.glUniform1f(litShader.loc("uEmissiveBoost"), 0f)
     }
 
     private fun renderBikeAndRider(bike: BikeState) {
@@ -828,7 +1124,7 @@ class GameRenderer(
     }
 
     private fun emitHudNow() {
-        val sorted = allBikes.sortedByDescending { it.totalRaceDistance }
+        val sorted = RaceRanking.classify(allBikes)
         val playerRank = sorted.indexOfFirst { it.isPlayer } + 1
         val totalDist = BikePhysics.TOTAL_RACE_LAPS * roadNetwork.totalMainLength
         val remaining = (totalDist - playerBike.totalRaceDistance).toInt().coerceAtLeast(0)
@@ -862,17 +1158,27 @@ class GameRenderer(
         } else null
 
         val results = if (phase == GamePhase.FINISHED) {
+            var previousDisplayTime = 0f
             sorted.mapIndexed { idx, b ->
                 val r = (b.livery.primaryColor[0] * 255).toInt().coerceIn(0, 255)
                 val g = (b.livery.primaryColor[1] * 255).toInt().coerceIn(0, 255)
                 val bl = (b.livery.primaryColor[2] * 255).toInt().coerceIn(0, 255)
                 val argb = (0xFFL shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or bl.toLong()
-                val estTime = if (b.finished) b.finishTimeSec else raceTimeSec + (idx + 1) * 1.6f
+                val displayTime = if (b.finished) {
+                    b.finishTimeSec
+                } else {
+                    // Project unfinished riders from remaining distance, but keep
+                    // the displayed column monotonic with official classification.
+                    val remainingMeters = (totalDist - b.totalRaceDistance).coerceAtLeast(0f)
+                    val projected = raceTimeSec + remainingMeters / abs(b.speed).coerceAtLeast(12f)
+                    maxOf(projected, previousDisplayTime + 0.1f)
+                }
+                previousDisplayTime = displayTime
                 RaceResultRow(
                     rank = idx + 1,
                     nameFa = if (b.isPlayer) "شما (${b.livery.nameFa})" else b.livery.nameFa,
                     isPlayer = b.isPlayer,
-                    timeSec = estTime,
+                    timeSec = displayTime,
                     colorArgb = argb,
                 )
             }
@@ -917,6 +1223,18 @@ class GameRenderer(
             if (::oceanShader.isInitialized) oceanShader.release()
             if (::litShader.isInitialized) litShader.release()
             if (::fxShader.isInitialized) fxShader.release()
+            if (::pbrShader.isInitialized) pbrShader.release()
+            if (::depthShader.isInitialized) depthShader.release()
+            if (shadowTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(shadowTexture), 0)
+            if (shadowFbo != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+            realBikeModels.forEach { it.release() }
+            realRiderModel?.release()
+            if (asphaltTextures.isNotEmpty()) {
+                GLES30.glDeleteTextures(asphaltTextures.size, asphaltTextures, 0)
+            }
+            if (groundTextures.isNotEmpty()) {
+                GLES30.glDeleteTextures(groundTextures.size, groundTextures, 0)
+            }
         } catch (_: Exception) {
         }
     }

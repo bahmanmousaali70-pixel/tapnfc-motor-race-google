@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
                 val renderer = remember {
                     GameRenderer(
+                        assetManager = assets,
                         roadNetwork = roadNetwork,
                         engineAudio = engineAudio,
                         initialQuality = initialQuality,

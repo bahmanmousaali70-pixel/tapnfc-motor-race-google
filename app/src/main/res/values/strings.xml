@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">غروب سرعت</string>
+    <string name="app_subtitle">مسابقه موتور ساحلی</string>
+    <string name="mode_race">مسابقه</string>
+    <string name="mode_free_roam">آزادگردی</string>
+    <string name="btn_start_race">شروع مسابقه</string>
+    <string name="btn_start_roam">شروع آزادگردی</string>
+    <string name="btn_settings">تنظیمات</string>
+    <string name="btn_resume">ادامه</string>
+    <string name="btn_restart">شروع مجدد</string>
+    <string name="btn_main_menu">منوی اصلی</string>
+    <string name="quality_label">کیفیت گرافیک</string>
+    <string name="quality_low">ساده (روان)</string>
+    <string name="quality_medium">متوسط (Mi 10T Pro)</string>
+    <string name="quality_high">بالا (حرفه‌ای)</string>
+    <string name="sound_label">صدای موتور و افکت</string>
+    <string name="sound_on">روشن</string>
+    <string name="sound_off">خاموش</string>
+    <string name="control_left">چپ</string>
+    <string name="control_right">راست</string>
+    <string name="control_brake">ترمز</string>
+    <string name="control_gas">گاز</string>
+    <string name="hud_speed_unit">km/h</string>
+    <string name="hud_lap">دور</string>
+    <string name="hud_rank">رتبه</string>
+    <string name="hud_distance">مانده</string>
+    <string name="hud_time">زمان</string>
+    <string name="hud_free_roam_badge">آزادگردی</string>
+    <string name="race_finished">پایان مسابقه!</string>
+    <string name="cam_chase_close">دوربین تعقیبی نزدیک</string>
+    <string name="cam_chase_wide">دوربین تعقیبی باز</string>
+    <string name="cam_onboard">دوربین روی فرمان</string>
+    <string name="cam_action">دوربین سینمایی</string>
+    <string name="paused_title">توقف بازی</string>
+    <string name="close">بستن</string>
+    <string name="offline_ready">کاملاً آفلاین • بدون نیاز به اینترنت</string>
+</resources>

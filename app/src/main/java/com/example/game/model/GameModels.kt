@@ -154,6 +154,7 @@ data class BikeState(
     var lap: Int = 1,
     var nextCheckpoint: Int = 0,
     var totalRaceDistance: Float = 0f,
+    var raceDistanceInitialized: Boolean = false,
     var finished: Boolean = false,
     var finishTimeSec: Float = 0f,
     var currentZone: RoadZone = RoadZone.CIRCUIT,
@@ -203,3 +204,20 @@ data class HudState(
     val activeCheckpointXZ: Pair<Float, Float>? = null,
     val results: List<RaceResultRow> = emptyList(),
 )
+
+/**
+ * Official race classification.
+ *
+ * Finished riders always rank ahead of unfinished riders and are ordered by
+ * ascending finish time (fastest first). Unfinished riders are ordered by
+ * descending continuous race distance. This deliberately does not sort the
+ * final table by the fabricated/projected display times of unfinished riders.
+ */
+object RaceRanking {
+    fun classify(bikes: List<BikeState>): List<BikeState> = bikes.sortedWith(
+        compareByDescending<BikeState> { it.finished }
+            .thenBy { if (it.finished) it.finishTimeSec else Float.MAX_VALUE }
+            .thenByDescending { it.totalRaceDistance }
+            .thenBy { it.id }
+    )
+}

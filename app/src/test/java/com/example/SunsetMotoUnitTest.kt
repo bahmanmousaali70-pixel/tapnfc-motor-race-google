@@ -7,6 +7,7 @@ import com.example.game.model.BikeLiveries
 import com.example.game.model.BikeState
 import com.example.game.model.ControlInput
 import com.example.game.model.GameMode
+import com.example.game.model.RaceRanking
 import com.example.game.model.RoadZone
 import com.example.game.world.RoadNetwork
 import org.junit.Assert.assertEquals
@@ -107,6 +108,24 @@ class SunsetMotoUnitTest {
         assertTrue("Braking should illuminate LED tail light", bike.brakeIntensity > 0.7f)
         assertTrue("Braking should pitch rider weight forward", bike.riderForeAft > 0.3f)
         assertTrue("Hard braking in turn should trigger controlled drift", bike.driftIntensity > 0.1f)
+    }
+
+    @Test
+    fun raceRanking_fastestFinisherIsFirstAndUnfinishedFollowByDistance() {
+        fun racer(id: Int, player: Boolean, finished: Boolean, finish: Float, distance: Float) = BikeState(
+            id = id,
+            isPlayer = player,
+            livery = if (player) BikeLiveries.PLAYER else BikeLiveries.RIVALS[id - 1],
+            finished = finished,
+            finishTimeSec = finish,
+            totalRaceDistance = distance,
+        )
+        val player = racer(0, true, true, 102.9f, 4200f)
+        val slowerFinisher = racer(1, false, true, 104.5f, 4200f)
+        val nearUnfinished = racer(2, false, false, 0f, 4100f)
+        val farUnfinished = racer(3, false, false, 0f, 3900f)
+        val ranked = RaceRanking.classify(listOf(farUnfinished, nearUnfinished, slowerFinisher, player))
+        assertEquals(listOf(0, 1, 2, 3), ranked.map { it.id })
     }
 
     @Test
